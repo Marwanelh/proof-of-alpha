@@ -99,7 +99,7 @@ export function proxyProbability(closes: number[], spot: number, target: number,
 export type CheckDeps = {
   extract: (input: { text: string; authorId: string; postedAt: string; now: Date }) => Promise<Claim | null>;
   quoteNow: (symbol: string) => Promise<PricePoint>;
-  atlasNow: () => Promise<AtlasSnapshot | null>;
+  atlasNow: (asset: string) => Promise<AtlasSnapshot | null>;
   cmcKey: string;
 };
 
@@ -167,5 +167,5 @@ export async function checkCall(
     };
   }
 
-  return { claim: c, atPost, now: current, atlasNow: await deps.atlasNow().catch(() => null), baseline, verdict, recorded: false };
+  return { claim: c, atPost, now: current, atlasNow: await deps.atlasNow(c.asset).catch(() => null), baseline, verdict, recorded: false };
 }

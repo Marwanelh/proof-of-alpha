@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { extractClaim } from "../server/claim.ts";
 import { readFixture, readCournot, readRecorded, recordedMatches, CournotError, FIXTURE_PATH } from "../server/cournot.ts";
 import { verify, VerifyError, type VerifyDeps } from "../server/verify.ts";
-import { readAtlas, AtlasError, type AtlasTransport } from "../server/atlas.ts";
+import { ATLAS_FEEDS, feedPrices, readAtlas, readAtlasFor, AtlasError, type AtlasTransport } from "../server/atlas.ts";
 import { keylessPrice, keyedQuotes, latestPosts, CmcError } from "../server/cmc.ts";
 import { isSponsorEvidence, type OnChainReceipt } from "../shared/types.ts";
 
@@ -42,14 +42,13 @@ function makeDeps(overrides: Partial<VerifyDeps> = {}): VerifyDeps {
 /* ------------------------------------------------------------------ the money shot */
 
 describe("verify pipeline", () => {
-  test("fixture mode produces a complete record, honestly labelled", async () => {
+  test("a fixture produces a labelled draft, never a receipt, even when recording is on", async () => {
     const { record, evidenceEligible } = await verify(INPUT, makeDeps(), { cournotMode: "fixture", record: true });
     assert.equal(record.kind, "verified");
     assert.equal(record.claim.asset, "BNB");
     assert.equal(record.claim.targetUsd, "600");
     assert.equal(record.cournot.provenance, "fixture");
-    assert.equal(record.receipt?.chainId, 97);
-    assert.equal(record.receipt?.atlasVerified, false);
+    assert.equal(record.receipt, null);
     assert.equal(record.resolution, null, "a freshly recorded call is unresolved until its deadline");
     assert.equal(evidenceEligible, false, "a fixture must never be sponsor evidence");
   });
@@ -138,7 +137,7 @@ describe("verify pipeline", () => {
         ({ chainId: 97, registry: "0x0000000000000000000000000000000000000000", txHash: "", callId: "0", atlasVerified: false }) as unknown as OnChainReceipt,
     });
     await assert.rejects(
-      () => verify(INPUT, deps, { cournotMode: "fixture", record: true }),
+      () => verify(INPUT, deps, { cournotMode: "recorded-live", record: true }),
       (e) => e instanceof VerifyError && /confirmed transaction/.test(e.message),
     );
   });
@@ -148,7 +147,7 @@ describe("verify pipeline", () => {
       record: async () => ({ chainId: 97, registry: "0x9f00000000000000000000000000000000000042", txHash: `0x${"ab".repeat(32)}`, callId: "0", atlasVerified: true }),
     });
     await assert.rejects(
-      () => verify(INPUT, deps, { cournotMode: "fixture", record: true }),
+      () => verify(INPUT, deps, { cournotMode: "recorded-live", record: true }),
       (e) => e instanceof VerifyError && /referenced mode/.test(e.message),
     );
   });
@@ -196,6 +195,22 @@ describe("atlas gateway", () => {
   };
   const isDescription = (data: string) => data.startsWith("0x7284e416");
   const isDecimals = (data: string) => data.startsWith("0x313ce567");
+
+  test("reads the feed of the coin the call is about, and refuses any other", async () => {
+    const reply = (name: string) => (data: string) =>
+      isDescription(data)
+        ? descriptionReply(name)
+        : isDecimals(data)
+          ? "0x" + word(18n)
+          : "0x" + word(1n) + word(60_488n * 10n ** 18n) + word(1_795_000_000n) + word(1_795_000_000n) + word(1n);
+    const snap = await readAtlasFor("BTC", transport(reply("btc/usd")).t);
+    assert.equal(snap.feedAddress, ATLAS_FEEDS["BTC"]);
+    await assert.rejects(() => readAtlasFor("BTC", transport(reply("bnb/usd")).t), (e) => e instanceof AtlasError && /not BTC/.test(e.message));
+    await assert.rejects(() => readAtlasFor("CAKE", transport(reply("cake/usd")).t), (e) => e instanceof AtlasError && /no Atlas feed/.test(e.message));
+    assert.equal(feedPrices("LINK", "SingleFeed LINK/USD"), true);
+    assert.equal(feedPrices("BTC", "wbtc/usd"), false);
+    assert.equal(feedPrices("BNB", "MultiFeed"), false);
+  });
 
   test("sends bytes4 as a right-padded 32-byte word — the bare form reverts on the live contract", async () => {
     const { calls, t } = transport((data) => (isDescription(data) ? descriptionReply("MultiFeed") : isDecimals(data) ? "0x" + word(18n) : snapshot(85_940_244_616_217_042_600n, 1_795_699_130n)));

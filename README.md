@@ -30,7 +30,7 @@ That difference is the product.
 | Who | Anyone | Calls we have reviewed |
 | Input | A post pasted from CMC Community, with its poster and timestamp (`· 7h`, `· Nov 23`) | The same, plus a link to the original post |
 | Baseline `p` | Labelled **proxy** from 30-day volatility (free, unlimited) | **Cournot** market probability, when Cournot prices that exact call |
-| Prices | CMC at posting and at the deadline (or now), Atlas BNB/USD on-chain | Same |
+| Prices | CMC at posting and at the deadline (or now), Atlas on-chain price for the coin | Same |
 | Result | Right / wrong / open, with Edge. **Nothing is recorded** | **Written to `CallRegistry` on BNB Chain**, then scored at the deadline |
 
 Why the split: a pasted post proves nothing about who wrote it, and Cournot calls are metered. So the public
@@ -44,9 +44,10 @@ tool checks for free, and only reviewed calls are priced by Cournot and locked o
    call becomes direction-only (measured against the price at posting) or takes a flagged default horizon.
    News, bots, recaps and both-ways hedges are refused. Rule-based extraction is the fallback.
 2. **Baseline** — Cournot probability for the matching market, or the labelled proxy.
-3. **Snapshot** — CMC price (keyed Pro API) and Atlas BNB/USD read on BSC mainnet at a pinned block.
+3. **Snapshot** — CMC price (keyed Pro API) and the Atlas feed for that coin, read on BSC mainnet at a pinned block.
 4. **Lock** — `recordCallReferenced()` on BSC testnet: post hash, hashed KOL id, claim, probability, both
-   prices, the Atlas block. The contract rejects past deadlines and refuses to resolve early or twice.
+   prices, the Atlas block. Before sending, the writer refuses a fixture probability, an Atlas feed for another coin,
+   and CMC and Atlas prices more than 5% apart. The contract rejects past deadlines and refuses to resolve early or twice.
 5. **Score** — at the deadline: hit/miss from CMC, Edge = outcome − p, written back with `resolveCall()`.
 6. **Remember** — resolved calls go into a per-KOL Living Brain memory, which the "Ask the agent" panel queries.
 
@@ -55,8 +56,8 @@ tool checks for free, and only reviewed calls are priced by Cournot and locked o
 | What | Where |
 |---|---|
 | `CallRegistry` (referenced mode) | [`0x6860e45d…0360`](https://testnet.bscscan.com/address/0x6860e45d869cb42d3552bd67aecc9d6fe4bf0360), BSC testnet, block 145032286 |
-| **Call #1 — first real KOL call on chain** | GOLDENBULLCRYPTOS on CMC Community, *"$BTC next slip to 55k"* (posted 27 Nov 05:01 BKK). Cournot market #1341 *"Bitcoin price below $55,000 before 2027-01-01"*, **p = 0.491**. [tx `0x8915…1739`](https://testnet.bscscan.com/tx/0x891502e0658e667b9917904ff88e5ae7acd9a27931f0c4529cf764b32bff1739) |
-| Call #0 — demo call | Fictional KOL *DemoBear*, BNB below $500 by 1 Dec, Cournot market #111338, **p = 0.2902**. [tx `0x2527…4a80`](https://testnet.bscscan.com/tx/0x252704994cb18087439d79462ce8ffbd1079135c71028f1aae29b901dd9a4a80) |
+| Call #1 — **withdrawn** | GOLDENBULLCRYPTOS on CMC Community, *"$BTC next slip to 55k"*, Cournot market #1341, p = 0.491. [tx `0x8915…1739`](https://testnet.bscscan.com/tx/0x891502e0658e667b9917904ff88e5ae7acd9a27931f0c4529cf764b32bff1739). **Its `atlasPrice` is the BNB price ($554.03) on a BTC call — our bug.** The chain cannot be edited, so it stays visible, is not counted, and the writer now refuses it |
+| **Call #0 — demo call** | Fictional KOL *DemoBear*, BNB below $500 by 1 Dec, Cournot market #111338, **p = 0.2902**. [tx `0x2527…4a80`](https://testnet.bscscan.com/tx/0x252704994cb18087439d79462ce8ffbd1079135c71028f1aae29b901dd9a4a80) |
 | Cournot responses, verbatim | [`evidence/cournot/`](evidence/cournot/) (raw + normalised, one file per market) |
 | Real CMC posts, backtested | [`data/backtest.json`](data/backtest.json) from [`data/backfill/posts.txt`](data/backfill/posts.txt) |
 | Atlas feed, CMC calls, Living Brain capture | [`evidence/evidence.json`](evidence/evidence.json), [`evidence/livingbrain/`](evidence/livingbrain/), [`docs/addresses.md`](docs/addresses.md) |
@@ -81,7 +82,7 @@ evaluated, and Cournot's evidence (Polymarket, Kalshi, Binance, cross-venue data
 is labelled *Our note*. The receipt also states how long after the post the probability was read.
 
 **Proof of successful calls.** Two live `prepare` calls on the free quota: market #111338 (p = 0.2902) and
-market #1341 (p = 0.491), both recorded on chain above. Raw responses are in `evidence/cournot/`. The response
+market #1341 (p = 0.491), both recorded on chain above (the second on the withdrawn call #1). Raw responses are in `evidence/cournot/`. The response
 carries no request id, so each receipt cites the sha256 of the raw response.
 
 **What we refuse to do.** A synthetic fixture probability is never written on chain and never scored as
@@ -93,7 +94,7 @@ Cournot Edge; old posts are never priced with today's probability (they use the 
 |---|---|---|
 | **BNB Chain** | `CallRegistry` on BSC testnet: one receipt per call, on-chain invariants (valid direction, p ≤ 100%, future deadline, resolve once and only after the deadline) | `contracts/src/CallRegistry.sol` |
 | **CoinMarketCap** | Keyed Pro API: `quotes/latest` in every check and receipt; `quotes/historical` (5-minute) for the price at posting and at the deadline; key server-side only | `server/cmc.ts`, `server/check.ts` |
-| **Atlas** | BNB/USD SingleFeed on BSC mainnet, read keyless at a pinned block; the price and block go into the receipt | `server/atlas.ts` |
+| **Atlas** | Ten USD SingleFeeds on BSC mainnet (BNB, BTC, ETH, SOL, XRP, DOGE, ADA, LINK, TRX, LTC), chosen by the call's coin, read keyless at a pinned block. The feed's own `description()` must name the coin, or nothing is written | `server/atlas.ts` |
 | **Cournot** | Market-implied probability as the Edge baseline (above) | `server/cournot.ts` |
 | **Living Brain** | Per-KOL memory over MCP: `remember` resolved calls, `retrieve` for "Ask the agent", `connect` KOLs who call the same token | `server/memory.ts`, `app/api/memory` |
 
@@ -104,8 +105,10 @@ Cournot Edge; old posts are never priced with today's probability (they use the 
 - **Cournot only prices round strikes with fixed deadlines.** Most KOL posts are ranges, conditions or
   analysis, so only some calls get a Cournot baseline; the rest carry the labelled proxy.
 - **Testnet receipts reference Atlas, they do not verify it.** A testnet contract cannot read mainnet Atlas, so
-  the backend reads it and stores the block (`atlasVerified = false`). Mainnet deployment (`npm run
-  deploy:verified`) reads the feed inside the transaction. Atlas prices BNB only; other coins use CMC.
+  the backend reads it and stores the block; the contract records `atlasVerified = false`, and the app shows the
+  flag it emitted. The contract's in-transaction path reads one Atlas MultiFeed; the coins here are SingleFeeds, so
+  verified mode needs a contract change and a mainnet deployment.
+- **An Atlas feed exists for ten of our coins.** A call on any other coin can be checked, but not written on chain.
 - **CMC shows only the day for older posts**, so those are priced at 12:00 Bangkok that day, and say so.
 
 ## Run it
@@ -114,9 +117,9 @@ Node ≥ 22.20.
 
 ```bash
 npm install
-cp .env.example .env.local      # CMC_API_KEY, ATLAS_FEED_ADDRESS; optional: LLM_*, LIVING_BRAIN_*
+cp .env.example .env.local      # CMC_API_KEY; optional: LLM_*, LIVING_BRAIN_*
 npm run dev                     # http://localhost:3000
-npm test                        # 145 tests, plus a credential gate and a client/server boundary check
+npm test                        # 150 tests, plus a credential gate and a client/server boundary check
 ```
 
 On-chain recording (local only; the deployed site never holds a key):
@@ -132,7 +135,7 @@ npm run resolve:write           # score calls whose deadline has passed, on chai
 ## Roadmap
 
 1. CMC Content API access → ingest every post from tracked KOLs automatically, which removes selection bias.
-2. Mainnet `CallRegistry` with in-transaction Atlas reads.
+2. Mainnet `CallRegistry` that reads the coin's Atlas SingleFeed in the transaction (`atlasVerified = true`).
 3. Live Cournot pricing at posting time, and touch-based resolution to match "at any time before" markets.
 4. Wallet checks: flag a KOL's linked wallet selling while the call is live.
 

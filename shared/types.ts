@@ -138,6 +138,11 @@ export type VerificationRecord = {
    * silence into a compile error, the same way the `never` fields stop a fabricated request id.
    */
   probabilityReadAt: string;
+  /**
+   * Set when a receipt turned out to carry a wrong value. The chain cannot be edited, so the record stays public
+   * with the reason, and is left out of every total, ranking, memory and resolution.
+   */
+  withdrawn?: { at: string; reason: string };
   cmc: CmcSnapshot;
   atlas: AtlasSnapshot;
   receipt: OnChainReceipt;

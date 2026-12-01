@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { readAtlas } from "../../../server/atlas.ts";
+import { readAtlasFor } from "../../../server/atlas.ts";
 import { CheckError, checkCall } from "../../../server/check.ts";
 import { keyedQuotes, keylessPrice } from "../../../server/cmc.ts";
 import { extractClaimSmart } from "../../../server/llm-claim.ts";
@@ -38,7 +38,6 @@ export async function POST(request: Request) {
   if (key === "") {
     return NextResponse.json({ state: "provider", provider: "cmc", message: "CMC_API_KEY is not configured." }, { status: 503 });
   }
-  const feedAddress = process.env["ATLAS_FEED_ADDRESS"]?.trim();
 
   try {
     const result = await checkCall(
@@ -51,8 +50,8 @@ export async function POST(request: Request) {
           const q = (await keyedQuotes([symbol]))[symbol] ?? (await keylessPrice(symbol));
           return { priceUsd: q.priceUsd, observedAt: q.observedAt };
         },
-        // Atlas prices BNB only; for other coins there is no feed to cross-check against.
-        atlasNow: async () => null,
+        // The feed for this coin; a coin with no Atlas feed shows no Atlas row.
+        atlasNow: (asset) => readAtlasFor(asset),
         cmcKey: key,
       },
     );
@@ -65,9 +64,6 @@ export async function POST(request: Request) {
         },
         { status: 422 },
       );
-    }
-    if (result.claim.asset === "BNB" && feedAddress) {
-      result.atlasNow = await readAtlas({ feedAddress }).catch(() => null);
     }
     return NextResponse.json(result, { status: 200 });
   } catch (e) {

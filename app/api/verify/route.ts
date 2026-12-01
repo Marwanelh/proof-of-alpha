@@ -11,7 +11,7 @@ import {
   type CournotMode,
 } from "../../../server/cournot.ts";
 import { keylessPrice, keyedQuotes, CmcError } from "../../../server/cmc.ts";
-import { readAtlas, AtlasError } from "../../../server/atlas.ts";
+import { readAtlasFor, AtlasError } from "../../../server/atlas.ts";
 import { verify, VerifyError } from "../../../server/verify.ts";
 import { appendRecord } from "../../../server/store.ts";
 import type { VerificationRecord } from "../../../shared/types.ts";
@@ -29,19 +29,6 @@ type Body = {
 function cournotMode(): CournotMode {
   const raw = process.env["COURNOT_MODE"];
   return raw === "live" || raw === "recorded-live" ? raw : "fixture";
-}
-
-/**
- * Atlas is configured by address. A `feedId` selects the **MultiFeed** (`fetch(bytes4)`); leaving it unset
- * selects the **Chainlink-compatible SingleFeed** at that address (`latestRoundData()`), which is how the
- * native BNB/USD feed on BSC mainnet is read. The old code defaulted to the EWTB MultiFeed when unset —
- * a silent default that could label a different asset's price as this call's. It now refuses instead.
- */
-function atlasConfig(): { feedAddress: string; feedId?: string } | null {
-  const feedAddress = process.env["ATLAS_FEED_ADDRESS"];
-  const feedId = process.env["ATLAS_FEED_ID"]?.trim();
-  if (!feedAddress || feedAddress.trim() === "") return null;
-  return feedId ? { feedAddress, feedId } : { feedAddress };
 }
 
 /** Keyed when a key is present, keyless otherwise. The receipt records which one produced the price. */
@@ -75,14 +62,6 @@ export async function POST(request: Request) {
   }
   if (authorId === "") {
     return NextResponse.json({ state: "bad_request", message: "Name the KOL the call belongs to." }, { status: 400 });
-  }
-
-  const atlas = atlasConfig();
-  if (atlas === null) {
-    return NextResponse.json(
-      { state: "provider", provider: "atlas", message: "ATLAS_FEED_ADDRESS is not configured." },
-      { status: 503 },
-    );
   }
 
   // On-chain recording is opt-in. Without a deployed registry and a signer, the run stays a draft and the
@@ -128,15 +107,14 @@ export async function POST(request: Request) {
           return readCournotResponse(m, process.env["COURNOT_SKILL_DIR"], claim);
         },
         readPrice,
-        readAtlas: () => readAtlas(atlas),
+        readAtlas: (asset) => readAtlasFor(asset),
         record: async (call) => {
           if (writeDeps === null) throw new RegistryError("on-chain recording is not enabled in this process");
           return writeReceipt(call, writeDeps);
         },
       },
-      // A fixture probability is never written on chain: the chain is permanent and carries no provenance
-      // label, so a synthetic number there would read as Cournot's forever. Fixture runs stay drafts.
-      { cournotMode: mode, record: writeDeps !== null && mode !== "fixture" },
+      // verify() keeps any fixture probability a draft, and writeReceipt() refuses one outright.
+      { cournotMode: mode, record: writeDeps !== null },
     );
 
     // Keep confirmed receipts, so the leaderboard and KOL pages show them. Best effort: a read-only

@@ -2,7 +2,7 @@
  * Receipt writer — turns a completed verification into a `recordCallReferenced` transaction.
  *
  * Referenced mode, because a BSC testnet contract cannot read a mainnet Atlas feed, so the price is
- * supplied by the backend and the receipt says so: `atlasVerified` is false. It is not a parameter here
+ * supplied by the backend, and the contract stores `atlasVerified` as false. It is not a parameter here
  * on purpose — this module has no way to claim a verified read.
  *
  * The encode path is pure and tested; only `writeReceipt` touches the network. Everything the contract
@@ -26,7 +26,9 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { bsc, bscTestnet } from "viem/chains";
 
+import { isSponsorEvidence } from "../shared/types.ts";
 import type { AtlasSnapshot, Claim, CmcSnapshot, CournotResponse, OnChainReceipt } from "../shared/types.ts";
+import { feedPrices } from "./atlas.ts";
 
 export class RegistryError extends Error {}
 
@@ -273,14 +275,39 @@ export type WriteDeps = {
   chainId: 56 | 97;
 };
 
+/** CMC and Atlas price the same coin at the same moment; further apart than this, one of them is wrong. */
+export const MAX_PRICE_DIVERGENCE = 0.05;
+
 /**
- * Send the receipt. Never holds funds, never chooses the probability, and cannot mark a referenced Atlas
- * read as verified — `atlasVerified` is hard-coded false here and there is no parameter to change it.
+ * The last check before a transaction, whoever the caller is. The chain cannot be edited, so a wrong value has
+ * to be stopped here: call #1 stored a BNB price on a BTC call, which either of the last two checks refuses.
+ */
+export function assertRecordable({ claim, cournot, cmc, atlas }: EncodableCall): void {
+  if (!isSponsorEvidence(cournot)) {
+    throw new RegistryError("refusing to write a fixture probability on chain: it would read as Cournot's forever");
+  }
+  if (!feedPrices(claim.asset, atlas.description)) {
+    throw new RegistryError(`refusing to write: the Atlas feed is "${atlas.description}" but the call is about ${claim.asset}`);
+  }
+  const cmcPrice = Number(cmc.priceUsd);
+  const atlasPrice = Number(atlas.price) / 10 ** atlas.decimals;
+  const divergence = Math.abs(atlasPrice - cmcPrice) / cmcPrice;
+  if (!(divergence <= MAX_PRICE_DIVERGENCE)) {
+    throw new RegistryError(
+      `refusing to write: Atlas ($${atlasPrice.toFixed(4)}) and CMC ($${cmcPrice.toFixed(4)}) disagree on ${claim.asset} by ${(divergence * 100).toFixed(1)}%`,
+    );
+  }
+}
+
+/**
+ * Send the receipt. Never holds funds and never chooses the probability. `atlasVerified` is what the contract
+ * emitted, read back from the event; this module has no parameter that could set it.
  */
 export async function writeReceipt(call: EncodableCall, deps: WriteDeps): Promise<OnChainReceipt> {
   if (!/^0x[0-9a-fA-F]{40}$/.test(deps.registry)) {
     throw new RegistryError(`registry address is not a deployed address: "${deps.registry}"`);
   }
+  assertRecordable(call);
   const encoded = encodeCall(call);
   const hash = await deps.send({
     address: deps.registry,
@@ -294,16 +321,17 @@ export async function writeReceipt(call: EncodableCall, deps: WriteDeps): Promis
     throw new RegistryError(`transaction ${hash} reverted; refusing to report a receipt that does not exist`);
   }
 
+  const recorded = findRecorded(receipt.logs, encoded.postHash);
   return {
     chainId: deps.chainId,
     registry: deps.registry,
     txHash: hash,
-    callId: findCallId(receipt.logs, encoded.postHash).toString(),
-    atlasVerified: false, // referenced mode: this module cannot claim otherwise
+    callId: recorded.id.toString(),
+    atlasVerified: recorded.atlasVerified,
   };
 }
 
-function findCallId(logs: readonly unknown[], postHash: `0x${string}`): bigint {
+function findRecorded(logs: readonly unknown[], postHash: `0x${string}`): { id: bigint; atlasVerified: boolean } {
   for (const log of logs) {
     if (typeof log !== "object" || log === null) continue;
     const l = log as { topics?: readonly `0x${string}`[]; data?: `0x${string}` };
@@ -314,9 +342,9 @@ function findCallId(logs: readonly unknown[], postHash: `0x${string}`): bigint {
         topics: (l.topics ?? []) as [`0x${string}`, ...`0x${string}`[]],
       });
       if (decoded.eventName !== "CallRecorded") continue;
-      const args = decoded.args as unknown as { id: bigint; postHash: `0x${string}` };
+      const args = decoded.args as unknown as { id: bigint; postHash: `0x${string}`; atlasVerified: boolean };
       if (args.postHash.toLowerCase() !== postHash.toLowerCase()) continue;
-      return args.id;
+      return { id: args.id, atlasVerified: args.atlasVerified };
     } catch {
       continue; // not one of our events
     }

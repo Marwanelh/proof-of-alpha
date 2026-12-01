@@ -18,7 +18,7 @@ function priceAtResolution(record: CallRecord): number | null {
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 export default function LeaderboardPage() {
-  const { records, sample, backtested } = loadStore();
+  const { records, sample, backtested, withdrawn } = loadStore();
   const kolIds = [...new Set(records.map((r) => r.claim.authorId))].sort();
   const summaries: KolSummary[] = rank(kolIds.map((id) => summarise(id, records, priceAtResolution)));
   const totals = boardTotals(records);
@@ -69,6 +69,20 @@ export default function LeaderboardPage() {
             <span className="hint">Source: CMC Community · prices: CMC + Atlas</span>
           </div>
           <Register summaries={summaries} />
+          {withdrawn.length > 0 ? (
+            <p className="hint" style={{ padding: "0 20px 16px", margin: 0 }}>
+              Not counted: {withdrawn.length} withdrawn on-chain receipt{withdrawn.length === 1 ? "" : "s"} (
+              {withdrawn.map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 ? ", " : ""}
+                  <Link href={`/kol/${encodeURIComponent(r.claim.authorId)}`} style={{ textDecoration: "underline" }}>
+                    {r.id} — see why
+                  </Link>
+                </span>
+              ))}
+              ).
+            </p>
+          ) : null}
         </section>
 
         <aside className="side">

@@ -5,7 +5,7 @@ import { MemoryPanel } from "../../../components/MemoryPanel.tsx";
 import { MIN_RESOLVED_FOR_HIT_RATE, signedEdge } from "../../../components/Register.tsx";
 import { callView, kolMemory } from "../../../server/insights.ts";
 import { summarise } from "../../../server/records.ts";
-import { loadRecords } from "../../../server/store.ts";
+import { loadStore } from "../../../server/store.ts";
 import { initials } from "../../../shared/explorer.ts";
 import type { CallRecord } from "../../../shared/types.ts";
 
@@ -22,8 +22,10 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "n
 export default async function KolPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const kolId = decodeURIComponent(id);
-  const records = loadRecords();
-  const mine = records.filter((r) => r.claim.authorId === kolId);
+  const { records, withdrawn } = loadStore();
+  const counted = records.filter((r) => r.claim.authorId === kolId);
+  // Withdrawn receipts are shown with their reason, and counted nowhere.
+  const mine: CallRecord[] = [...counted, ...withdrawn.filter((r) => r.claim.authorId === kolId)];
 
   if (mine.length === 0) {
     return (
@@ -63,7 +65,7 @@ export default async function KolPage({ params }: { params: Promise<{ id: string
         <div className="profile-stats">
           <div>
             <div className="stat-label">Calls</div>
-            <div className="stat-value">{mine.length}</div>
+            <div className="stat-value">{counted.length}</div>
           </div>
           <div>
             <div className="stat-label">Hit rate</div>
@@ -131,7 +133,7 @@ export default async function KolPage({ params }: { params: Promise<{ id: string
             </dl>
           </div>
 
-          <MemoryPanel kolId={kolId} calls={mine.length} />
+          {counted.length > 0 ? <MemoryPanel kolId={kolId} calls={counted.length} /> : null}
         </aside>
       </div>
     </main>

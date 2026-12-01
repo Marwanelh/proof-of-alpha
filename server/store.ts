@@ -15,13 +15,13 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 
-import type { CallRecord } from "../shared/types.ts";
+import type { CallRecord, VerificationRecord } from "../shared/types.ts";
 
 /**
  * `sample`: fictional seed rows are on the board. `backtested`: real posts scored after the fact against a
  * proxy baseline. The leaderboard labels each, because they mean very different things.
  */
-export type LoadedStore = { records: CallRecord[]; source: string; sample: boolean; backtested: boolean };
+export type LoadedStore = { records: CallRecord[]; source: string; sample: boolean; backtested: boolean; withdrawn: VerificationRecord[] };
 
 /** Confirmed on-chain receipts. Committed, so a deployment shows them; appended by /api/verify. */
 export const LIVE_PATH = "data/live.json";
@@ -53,7 +53,9 @@ export function loadStore(): LoadedStore {
       break;
     }
   }
-  const live = readRecords(LIVE_PATH) ?? [];
+  const all = readRecords(LIVE_PATH) ?? [];
+  const isWithdrawn = (r: CallRecord): r is VerificationRecord => r.kind === "verified" && r.withdrawn !== undefined;
+  const live = all.filter((r) => !isWithdrawn(r));
   const seen = new Set(base.map((r) => r.id));
   const records = [...base, ...live.filter((r) => !seen.has(r.id))];
   if (live.length > 0) source = `${source} + ${LIVE_PATH}`;
@@ -62,6 +64,7 @@ export function loadStore(): LoadedStore {
     source,
     sample: records.some((r) => r.id.startsWith("sample-")),
     backtested: records.some((r) => r.kind === "backtested" && !r.id.startsWith("sample-")),
+    withdrawn: all.filter(isWithdrawn),
   };
 }
 

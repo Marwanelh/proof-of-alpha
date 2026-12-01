@@ -96,7 +96,11 @@
         "callId": "1",
         "atlasVerified": false
       },
-      "resolution": null
+      "resolution": null,
+      "withdrawn": {
+        "at": "2026-12-01T00:00:00.000Z",
+        "reason": "The receipt stores Atlas BNB/USD ($554.03) as the Atlas price of a BTC call. The claim, the Cournot probability and the CMC price ($60,487.05) are correct, but the chain cannot be edited, so this receipt is withdrawn and not counted."
+      }
     }
   ]
 }

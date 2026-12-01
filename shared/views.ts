@@ -12,5 +12,7 @@ export type CallView = {
   edge: number | null;
   outcome: "hit" | "miss" | "open";
   sample: boolean;
+  /** Why this receipt was withdrawn, or null. */
+  withdrawn: string | null;
   receipt: { chainId: number; txHash: string } | null;
 };

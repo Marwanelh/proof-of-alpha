@@ -29,11 +29,11 @@ const claim: Claim = {
 };
 
 const cournot: CournotResponse = {
-  provenance: "fixture",
-  fixtureId: "fixture-bnb-600-before-2026-12-01",
+  provenance: "recorded-live",
+  requestId: "req_test",
   probability: 0.35,
   evaluatedClaim: "BNB/USD above $600 before 2026-12-01 05:00 UTC",
-  evidence: "fixture",
+  evidence: "test",
 };
 
 const cmc: CmcSnapshot = { priceUsd: "552.38", observedAt: "2026-11-26T10:00:00Z", source: "keyed" };
@@ -41,7 +41,7 @@ const cmc: CmcSnapshot = { priceUsd: "552.38", observedAt: "2026-11-26T10:00:00Z
 const atlas: AtlasSnapshot = {
   feedAddress: "0xeace519ebb14fb8404fa6ddd23c3b34abade44aa",
   kind: "multifeed",
-  description: "MultiFeed",
+  description: "bnb/usd",
   feedId: "0x0000048c",
   price: "552380000000000000000",
   decimals: 18,
@@ -176,7 +176,7 @@ describe("writeReceipt", () => {
   const TX = `0x${"cd".repeat(32)}` as const;
 
   /** Build a real CallRecorded log so the decode path is exercised, not stubbed. */
-  const realLog = () => {
+  const realLog = (verified = false) => {
     const topics = encodeEventTopics({
       abi: CALL_REGISTRY_ABI,
       eventName: "CallRecorded",
@@ -194,7 +194,7 @@ describe("writeReceipt", () => {
         600n * 10n ** 18n,
         552380000000000000000n,
         1764000030,
-        false,
+        verified,
       ],
     );
     return { topics, data };
@@ -217,6 +217,49 @@ describe("writeReceipt", () => {
     assert.equal(receipt.chainId, 97);
     assert.equal(receipt.txHash, TX);
   });
+
+  test("atlasVerified is what the contract emitted, not a constant", async () => {
+    const receipt = await writeReceipt(good, {
+      registry: REGISTRY,
+      chainId: 56,
+      send: async () => TX,
+      wait: async () => ({ status: "success" as const, logs: [realLog(true)] }),
+    });
+    assert.equal(receipt.atlasVerified, true);
+  });
+
+  const refused = async (call: EncodableCall, why: RegExp) => {
+    let sent = 0;
+    await assert.rejects(
+      () =>
+        writeReceipt(call, {
+          registry: REGISTRY,
+          chainId: 97,
+          send: async () => {
+            sent += 1;
+            return TX;
+          },
+          wait: async () => ({ status: "success" as const, logs: [realLog()] }),
+        }),
+      (e) => e instanceof RegistryError && why.test(e.message),
+    );
+    assert.equal(sent, 0, "nothing may be sent");
+  };
+
+  test("call #1: a BTC call with the BNB feed is refused before anything is sent", () =>
+    refused(
+      { ...good, claim: { ...claim, asset: "BTC", direction: "bearish", targetUsd: "55000" }, cmc: { ...cmc, priceUsd: "60487.04" } },
+      /the call is about BTC/,
+    ));
+
+  test("a price that disagrees with CMC is refused even when the feed names the right coin", () =>
+    refused({ ...good, cmc: { ...cmc, priceUsd: "60487.04" } }, /disagree/));
+
+  test("a fixture probability is refused whoever the caller is", () =>
+    refused(
+      { ...good, cournot: { provenance: "fixture", fixtureId: "f", probability: 0.35, evaluatedClaim: "x", evidence: "y" } },
+      /fixture/,
+    ));
 
   test("refuses a registry address that is not a deployed address", async () => {
     await assert.rejects(

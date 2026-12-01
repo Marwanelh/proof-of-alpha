@@ -284,7 +284,7 @@ export default function VerifyPage() {
               {ok.atlasNow ? (
                 <Row label="Atlas now" note={<span className="stamp" data-state="referenced">Atlas · block {ok.atlasNow.mainnetBlock}</span>}>
                   <span className="value">${(Number(BigInt(ok.atlasNow.price)) / 10 ** ok.atlasNow.decimals).toFixed(2)}</span>
-                  <span className="hint"> On-chain BNB/USD on BSC mainnet, a second source for the current price.</span>
+                  <span className="hint"> On-chain “{ok.atlasNow.description}” on BSC mainnet, a second source for the current price.</span>
                 </Row>
               ) : null}
               <Row

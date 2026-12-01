@@ -52,6 +52,43 @@ export type AtlasConfig = {
   rpcUrl?: string;
 };
 
+/**
+ * Atlas SingleFeeds on BSC mainnet, one per coin. Each address was taken from its atlasoracle.io/feeds/<n> page
+ * and then checked against the contract's own description() on 2026-12-01.
+ */
+export const ATLAS_FEEDS: Readonly<Record<string, `0x${string}`>> = {
+  BNB: "0x9C0517F5b4c8657c7F18D68d2d79e2b3b1cd6438",
+  BTC: "0x4f6c53fb9cdd46269d24bca4e68bb680879132fc",
+  ETH: "0x7942b8dd9f552c57eb94d16ea8215aef6cac948f",
+  SOL: "0x12de2a7da7a8288f5eb3c65c8ba34d9d3c5c5d5a",
+  XRP: "0xfd52b47fddf57885950e51ac50128dc6d43bfa8a",
+  DOGE: "0x94fad182e9deedaf4d9535d3ff7e590921cb4721",
+  ADA: "0xe82a8149860d329b661f2ae0c4db6204d66aeda6",
+  LINK: "0x18fac939a313b33c83032bfc9b841486559e908f",
+  TRX: "0xa12d88c25b4e4649b88c0bae3451576cc867ddf9",
+  LTC: "0xed0551dc84095461074ac6cc31979777b4bf00d2",
+};
+
+/** Does this feed, by its own description ("btc/usd", "SingleFeed LINK/USD"), price this coin in dollars? */
+export function feedPrices(asset: string, description: string): boolean {
+  const pair = description.trim().match(/(?:^|\s)([A-Za-z0-9]+)\s*\/\s*USD$/i);
+  return pair !== null && pair[1]!.toUpperCase() === asset.toUpperCase();
+}
+
+/**
+ * Read the feed that prices `asset`, and refuse any other. Call #1 was recorded with the BNB price on a BTC call
+ * because one configured feed served every coin; the feed is now chosen by the coin and must say so itself.
+ */
+export async function readAtlasFor(asset: string, transport: AtlasTransport = httpTransport()): Promise<AtlasSnapshot> {
+  const feedAddress = ATLAS_FEEDS[asset.toUpperCase()];
+  if (!feedAddress) throw new AtlasError(`no Atlas feed is configured for ${asset}; refusing to substitute another coin's price`);
+  const snapshot = await readAtlas({ feedAddress }, transport);
+  if (!feedPrices(asset, snapshot.description)) {
+    throw new AtlasError(`the Atlas feed at ${feedAddress} describes itself as "${snapshot.description}", not ${asset}/USD`);
+  }
+  return snapshot;
+}
+
 /** Everything the reader needs from the chain, injected so no test touches the network. */
 export type AtlasTransport = {
   blockNumber(): Promise<bigint>;

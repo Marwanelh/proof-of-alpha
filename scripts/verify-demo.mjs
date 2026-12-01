@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { extractClaim } from "../server/claim.ts";
 import { readCournot, RECORDED_PATH, FIXTURE_PATH } from "../server/cournot.ts";
 import { snapshotPrice } from "../server/cmc.ts";
-import { readAtlas } from "../server/atlas.ts";
+import { readAtlasFor } from "../server/atlas.ts";
 import { verify } from "../server/verify.ts";
 import { writeReceipt, writerConfigFromEnv, liveTransport } from "../server/registry.ts";
 
@@ -25,24 +25,13 @@ const wantChain = args.includes("--chain");
 const text = args.filter((a) => !a.startsWith("--")).join(" ") || "BNB is going above $600 by November 30";
 const mode = process.env["COURNOT_MODE"] ?? "fixture";
 
-const feedAddress = process.env["ATLAS_FEED_ADDRESS"];
-const feedId = process.env["ATLAS_FEED_ID"]?.trim();
-
 console.log(`\nPost: "${text}"\nCournot mode: ${mode}${wantChain ? " · writing a receipt" : " · no chain"}\n`);
 
 const deps = {
   extract: extractClaim,
   readCournot: (claim, m) => readCournot(m),
   readPrice: (symbol) => snapshotPrice(symbol),
-  readAtlas: async () => {
-    if (!feedAddress || feedAddress.trim() === "") {
-      throw new Error(
-        "ATLAS_FEED_ADDRESS is not set. With no ATLAS_FEED_ID this reads the Chainlink-compatible SingleFeed; " +
-          "until it is configured this step must fail rather than invent a price.",
-      );
-    }
-    return readAtlas(feedId ? { feedAddress, feedId } : { feedAddress });
-  },
+  readAtlas: (asset) => readAtlasFor(asset),
   record: async (call) => {
     if (!wantChain) throw new Error("chain disabled");
     const config = writerConfigFromEnv();
@@ -59,12 +48,6 @@ try {
   );
 } catch (e) {
   console.error(`FAILED: ${e.message}\n`);
-  if (/ATLAS_FEED/.test(String(e.message))) {
-    console.error(
-      "Next step: set ATLAS_FEED_ADDRESS. With no ATLAS_FEED_ID the reader uses latestRoundData() — BNB/USD on " +
-        "BSC mainnet is 0x9C0517F5b4c8657c7F18D68d2d79e2b3b1cd6438, verified live.",
-    );
-  }
   if (mode === "fixture") {
     console.error(`Note: fixture mode reads ${FIXTURE_PATH}. Recorded mode reads ${RECORDED_PATH}.`);
   }

@@ -52,7 +52,7 @@ export function CallHistory({ calls }: { calls: CallView[] }) {
         <article key={c.id} className="card call">
           <div className="call-top">
             <span>{stamp(c.postedAt)}</span>
-            <span className={`badge ${c.outcome}`}>{c.outcome === "open" ? "OPEN" : c.outcome.toUpperCase()}</span>
+            <span className={`badge ${c.withdrawn ? "miss" : c.outcome}`}>{c.withdrawn ? "WITHDRAWN" : c.outcome.toUpperCase()}</span>
           </div>
           <p className="call-quote">&ldquo;{c.text}&rdquo;</p>
           <div className="call-grid">
@@ -77,6 +77,7 @@ export function CallHistory({ calls }: { calls: CallView[] }) {
               </div>
             </div>
           </div>
+          {c.withdrawn ? <p className="warn">{c.withdrawn}</p> : null}
           <p className="call-foot">
             {c.receipt ? (
               <>

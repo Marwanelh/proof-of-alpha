@@ -36,7 +36,7 @@ export type VerifyDeps = {
   extract: (input: ExtractInput) => Promise<Claim | null>;
   readCournot: (claim: Claim, mode: CournotMode) => CournotResponse;
   readPrice: (symbol: string) => Promise<CmcSnapshot>;
-  readAtlas: () => Promise<AtlasSnapshot>;
+  readAtlas: (asset: string) => Promise<AtlasSnapshot>;
   record: (call: RecordCallInput) => Promise<OnChainReceipt>;
 };
 
@@ -83,9 +83,11 @@ export async function verify(
   // Timestamp the moment the number was obtained, immediately after obtaining it.
   const probabilityReadAt = new Date().toISOString();
   if (cmc === null) cmc = await deps.readPrice(claim.asset);
-  const atlas = await deps.readAtlas();
+  const atlas = await deps.readAtlas(claim.asset);
 
-  if (!options.record) {
+  // Judged on the probability itself, not on the mode: recorded-live falls back to a fixture for a claim no
+  // recorded market priced, and that must stay a draft too.
+  if (!options.record || !isSponsorEvidence(cournot)) {
     return {
       record: {
         kind: "verified",

@@ -59,6 +59,7 @@ export function callView(r: CallRecord): CallView {
     edge: r.resolution ? r.resolution.score.edge : null,
     outcome: r.resolution === null ? "open" : r.resolution.result.outcome === 1 ? "hit" : "miss",
     sample: r.kind === "backtested",
+    withdrawn: r.kind === "verified" ? (r.withdrawn?.reason ?? null) : null,
     receipt: r.kind === "verified" && r.receipt ? { chainId: r.receipt.chainId, txHash: r.receipt.txHash } : null,
   };
 }
